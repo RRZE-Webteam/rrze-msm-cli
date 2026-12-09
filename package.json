@@ -1,7 +1,7 @@
 {
   "name": "rrze-msm-cli",
   "title": "RRZE Multisite Manager CLI",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Console and cron tools for the RRZE Multisite Manager: WP-CLI commands and scripts that run on the WordPress multisite server.",
   "tags": "WP-CLI, WordPress, Multisite, RRZE, FAU",
   "main": "msm-cli.php",

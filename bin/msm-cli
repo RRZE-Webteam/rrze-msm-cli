@@ -21,6 +21,10 @@
  * without a terminal, e.g. in cron). Help calls run as the current user
  * without a check. MSM_CLI_DEBUG=1 prints the final command.
  *
+ * WP-CLI is started in the WordPress directory, because some installations
+ * use a wrapper that ignores --path. Relative paths in the arguments (e.g.
+ * the export file) are made absolute beforehand.
+ *
  * "bin/msm-cli setup" creates or checks the configuration
  * (Setup\SetupCommand); it runs before the configuration is loaded.
  *
@@ -137,6 +141,64 @@ foreach ($args as $arg) {
     }
 }
 
+/**
+ * Makes relative paths in the arguments absolute, because WP-CLI runs in
+ * the WordPress directory (see proc_open() below). Changed are arguments
+ * after the command name and values of --option=value that name an existing
+ * file or directory relative to the current directory, e.g. the export file
+ * of msm-import, --authors=<file> or --path=<dir>.
+ */
+function absolutePathArgs(array $args): array {
+    $commandSeen = false;
+
+    foreach ($args as $index => $arg) {
+        if (str_starts_with($arg, '--')) {
+            $pos = strpos($arg, '=');
+            if ($pos === false) {
+                continue;
+            }
+            $value = substr($arg, $pos + 1);
+            $absolute = absolutePath($value);
+            if ($absolute !== null) {
+                $args[$index] = substr($arg, 0, $pos + 1) . $absolute;
+            }
+            continue;
+        }
+        if (str_starts_with($arg, '-')) {
+            continue;
+        }
+        if (!$commandSeen) {
+            $commandSeen = true;
+            continue;
+        }
+        $absolute = absolutePath($arg);
+        if ($absolute !== null) {
+            $args[$index] = $absolute;
+        }
+    }
+
+    return $args;
+}
+
+/**
+ * Absolute path of an existing relative path, otherwise null.
+ */
+function absolutePath(string $value): ?string {
+    if ($value === '' || str_starts_with($value, '/') || str_contains($value, '://')) {
+        return null;
+    }
+    if (!file_exists($value)) {
+        return null;
+    }
+
+    return realpath($value) ?: null;
+}
+
+$args = absolutePathArgs($args);
+if ($wpPath !== null) {
+    $wpPath = realpath($wpPath) ?: $wpPath;
+}
+
 $command = [];
 
 $wpCli = $config->findWpCli();
@@ -159,6 +221,7 @@ if ($wpPath === null) {
             $config->getConfigFile()
         ));
     }
+    $wpPath = realpath($wpPath) ?: $wpPath;
     $command[] = '--path=' . $wpPath;
 }
 
@@ -389,14 +452,17 @@ if ($switchUser || $switchGroup) {
 
 if (getenv('MSM_CLI_DEBUG')) {
     fwrite(STDERR, sprintf(
-        'Run as %s:%s: %s' . PHP_EOL,
+        'Run as %s:%s in %s: %s' . PHP_EOL,
         $runAs ?? '?',
         $runAsGroup ?? '?',
+        $wpPath,
         implode(' ', array_map('escapeshellarg', $command))
     ));
 }
 
-$process = proc_open($command, [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes);
+// WP-CLI runs in the WordPress directory: some installations call WP-CLI
+// through a wrapper that ignores --path and checks the current directory.
+$process = proc_open($command, [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $wpPath);
 if (!is_resource($process)) {
     fail('WP-CLI could not be started.');
 }

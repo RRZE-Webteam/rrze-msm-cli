@@ -4,7 +4,7 @@
  * Plugin Name:       RRZE Multisite Manager CLI
  * Plugin URI:        https://github.com/RRZE-Webteam/rrze-msm-cli
  * Description:       Console and cron tools for the RRZE Multisite Manager: WP-CLI commands and scripts that run on the WordPress multisite server.
- * Version:           1.0.0
+ * Version:           1.0.1
  * Requires at least: 6.9.4
  * Requires PHP:      8.3
  * Author:            RRZE-Webteam

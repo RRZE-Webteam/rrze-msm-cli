@@ -15,7 +15,7 @@ PHP_SAPI === 'cli' || exit;
 class Config {
     // VERSION, REQUIRES_PHP and REQUIRES_WP are maintained by
     // scripts/build-version.js from package.json; do not edit them by hand.
-    public const VERSION = '1.0.0';
+    public const VERSION = '1.0.1';
     public const REQUIRES_PHP = '8.3';
     public const REQUIRES_WP = '6.9.4';
     public const TEXTDOMAIN = 'rrze-msm-cli';

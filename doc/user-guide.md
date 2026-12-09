@@ -82,7 +82,7 @@ bin/msm-cli --version
 bin/msm-cli help msm-import
 ```
 
-The launcher finds WP-CLI and the WordPress directory from the configuration, chooses the system user and group, and runs the command as that user. `MSM_CLI_DEBUG=1` prints the final command line.
+The launcher finds WP-CLI and the WordPress directory from the configuration, chooses the system user and group, and runs the command as that user in the WordPress directory. Relative paths, such as the export file, refer to the directory you call the launcher from. `MSM_CLI_DEBUG=1` prints the final command line.
 
 ### System user and group
 
