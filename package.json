@@ -1,0 +1,40 @@
+{
+  "name": "rrze-msm-cli",
+  "title": "RRZE Multisite Manager CLI",
+  "version": "1.0.0",
+  "description": "Console and cron tools for the RRZE Multisite Manager: WP-CLI commands and scripts that run on the WordPress multisite server.",
+  "tags": "WP-CLI, WordPress, Multisite, RRZE, FAU",
+  "main": "msm-cli.php",
+  "textdomain": "rrze-msm-cli",
+  "private": true,
+  "scripts": {
+    "readme": "node scripts/build-readme.js",
+    "version:dev": "node scripts/build-version.js dev",
+    "version:prod": "node scripts/build-version.js prod",
+    "version:release": "node scripts/build-version.js release",
+    "version:sync": "node scripts/build-version.js sync",
+    "dev": "npm run version:dev && npm run readme",
+    "prod": "npm run version:prod && npm run readme",
+    "release": "npm run version:release && npm run readme"
+  },
+  "compatibility": {
+    "wprequires": "6.9.4",
+    "wptestedup": "7.2.0",
+    "phprequires": "8.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RRZE-Webteam/rrze-msm-cli",
+    "issues": "https://github.com/RRZE-Webteam/rrze-msm-cli/issues",
+    "clone": "git+https://github.com/RRZE-Webteam/rrze-msm-cli.git"
+  },
+  "supports": {
+    "email": "webmaster@fau.de"
+  },
+  "author": {
+    "name": "RRZE-Webteam <webmaster@fau.de>",
+    "url": "https://www.wp.rrze.fau.de"
+  },
+  "license": "GNU General Public License v3",
+  "licenseurl": "http://www.gnu.org/licenses/gpl-3.0.html"
+}

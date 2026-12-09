@@ -1,0 +1,32 @@
+; Konfiguration für rrze-msm-cli
+;
+; Diese Datei nach config/msm-cli.ini kopieren und dort anpassen.
+; Die Datei msm-cli.ini ist serverspezifisch und wird nicht versioniert.
+;
+; Format: INI, nur Zeilen der Form SCHLUESSEL="wert".
+; Kommentare ausschließlich mit ";" am Zeilenanfang (nicht "#"),
+; damit Bash-Skripte und PHP (parse_ini_file) die Datei gleich lesen.
+
+; Pfad zur WordPress-Installation (Verzeichnis mit wp-load.php).
+; bin/msm-cli nimmt --path=<dir>, falls angegeben, sonst diesen Wert,
+; sonst die Pfade aus Config::WP_PATH_CANDIDATES (includes/Config.php).
+WP_PATH=""
+
+; Pfad zur WP-CLI. Ist der Wert leer oder die Datei nicht ausführbar,
+; wird in dieser Reihenfolge gesucht (Config::WP_CLI_CANDIDATES):
+;   1. /proj/cms/wp-cli/wp
+;   2. /usr/local/bin/wp
+WP_CLI="/proj/cms/wp-cli/wp"
+
+; Systembenutzer, dem die Dateien der WordPress-Installation gehören.
+; bin/msm-cli führt WP-CLI unter diesem Benutzer aus (per sudo, falls
+; nötig), damit neue Dateien und Ordner ihm gehören. Gehört der
+; Upload-Ordner einem anderen Benutzer, fragt bin/msm-cli nach.
+; Leer: www-data (Config::WP_SYSTEM_USER).
+WP_SYSTEM_USER="www-data"
+
+; Systemgruppe der Dateien der WordPress-Installation. bin/msm-cli führt
+; WP-CLI mit dieser Gruppe aus. Gehört der Upload-Ordner einer anderen
+; Gruppe, fragt bin/msm-cli nach.
+; Leer: www-data (Config::WP_SYSTEM_GROUP).
+WP_SYSTEM_GROUP="www-data"

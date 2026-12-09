@@ -1,0 +1,22 @@
+### LLM workbook ###
+LLM-WORKBOOK.md
+
+### Local Claude instructions ###
+CLAUDE.local.md
+
+# IDEs and othees
+.DS_Store
+.vscode/sftp.json
+node_modules
+nbproject
+*.map
+*.po~
+
+### Serverspezifische Konfiguration ###
+config/msm-cli.ini
+config/msm-cli.ini.bak
+
+### Logs und Locks (legt bin/msm-cli setup an) ###
+/logs/
+/locks/
+

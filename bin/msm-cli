@@ -1,0 +1,404 @@
+#!/usr/bin/env php
+<?php
+
+/**
+ * Launcher for the WP-CLI commands of rrze-msm-cli.
+ *
+ * Finds WP-CLI and the WordPress directory and calls
+ *     wp --path=<wordpress> --require=<project>/msm-cli.php <arguments>
+ *
+ * WordPress directory: --path=<dir> if given, otherwise WP_PATH from
+ * config/msm-cli.ini, otherwise Config::WP_PATH_CANDIDATES.
+ * WP-CLI: WP_CLI from config/msm-cli.ini, otherwise Config::WP_CLI_CANDIDATES.
+ *
+ * System user and group: WP-CLI runs as WP_SYSTEM_USER and with the group
+ * WP_SYSTEM_GROUP from config/msm-cli.ini (defaults Config::WP_SYSTEM_USER
+ * and Config::WP_SYSTEM_GROUP, both www-data), so that new files and
+ * directories belong to them; via "sudo -u <user> [-g <group>]" if the
+ * process runs as another user or group. If the uploads directory has
+ * another owner or group, the launcher asks which one to use.
+ * --run-as=<user> and --run-as-group=<group> skip the questions (needed
+ * without a terminal, e.g. in cron). Help calls run as the current user
+ * without a check. MSM_CLI_DEBUG=1 prints the final command.
+ *
+ * "bin/msm-cli setup" creates or checks the configuration
+ * (Setup\SetupCommand); it runs before the configuration is loaded.
+ *
+ * Usage:
+ *     bin/msm-cli setup
+ *     bin/msm-cli msm-import --help
+ *     bin/msm-cli --path=/var/www/wordpress msm-import export.xml --site=42 --old-url=https://alt.example.org
+ *
+ * Messages of this launcher are not translatable: it runs before WordPress
+ * is loaded.
+ */
+
+namespace RRZE\MultisiteManager\CLI;
+
+PHP_SAPI === 'cli' || exit(1);
+
+require dirname(__DIR__) . '/includes/autoload.php';
+
+use RRZE\MultisiteManager\CLI\Support\SystemUser;
+
+function fail(string $message): void {
+    fwrite(STDERR, 'Error: ' . $message . PHP_EOL);
+    exit(1);
+}
+
+if (version_compare(PHP_VERSION, Config::REQUIRES_PHP, '<')) {
+    fail(sprintf('PHP %s or newer is required, running %s.', Config::REQUIRES_PHP, PHP_VERSION));
+}
+
+$args = array_slice($argv, 1);
+
+if (in_array($args[0] ?? '', ['-v', '--version'], true)) {
+    fwrite(STDOUT, 'rrze-msm-cli ' . Config::VERSION . PHP_EOL);
+    exit(0);
+}
+
+if ($args === [] || in_array($args[0], ['-h', '--help'], true)) {
+    $name = basename($argv[0]);
+    $version = Config::VERSION;
+    fwrite(STDOUT, <<<TXT
+rrze-msm-cli {$version}
+
+Usage: {$name} [--path=<wordpress>] [--run-as=<user>] [--run-as-group=<group>] <command> [<arguments>]
+       {$name} setup [<options>]
+       {$name} --version
+
+Commands:
+  setup         Create or check config/msm-cli.ini and the permissions
+                Help: {$name} setup --help
+  msm-status    Show the most important data of the WordPress installation
+                and the metrics of the RRZE Multisite Manager
+                Help: {$name} help msm-status
+  msm-import    Import a WordPress export file (WXR) into a website
+                Help: {$name} help msm-import
+
+Without --path the WordPress directory is taken from WP_PATH in
+config/msm-cli.ini or searched in the predefined paths.
+
+WP-CLI runs as WP_SYSTEM_USER with group WP_SYSTEM_GROUP (both default
+www-data). If the uploads directory has another owner or group, the launcher
+asks; --run-as=<user> and --run-as-group=<group> skip the questions.
+
+TXT);
+    exit(0);
+}
+
+// setup runs before the configuration is loaded: it creates or repairs it.
+if ($args[0] === 'setup') {
+    exit((new Setup\SetupCommand(dirname(__DIR__), $argv[0]))->run(array_slice($args, 1)));
+}
+
+try {
+    $config = new Config();
+} catch (\RuntimeException $e) {
+    fail($e->getMessage());
+}
+
+if (!$config->isFileLoaded()) {
+    fwrite(STDERR, sprintf(
+        'Note: %s not found, using defaults. Create it with: %s setup' . PHP_EOL,
+        $config->getConfigFile(),
+        $argv[0]
+    ));
+}
+
+// --run-as and --run-as-group are options of the launcher, not of WP-CLI.
+$runAs = null;
+$runAsGroup = null;
+foreach ($args as $index => $arg) {
+    if (str_starts_with($arg, '--run-as=')) {
+        $runAs = trim(substr($arg, strlen('--run-as=')));
+        if ($runAs === '') {
+            fail('--run-as needs a user name.');
+        }
+        unset($args[$index]);
+    } elseif (str_starts_with($arg, '--run-as-group=')) {
+        $runAsGroup = trim(substr($arg, strlen('--run-as-group=')));
+        if ($runAsGroup === '') {
+            fail('--run-as-group needs a group name.');
+        }
+        unset($args[$index]);
+    }
+}
+$args = array_values($args);
+
+$wpPath = null;
+foreach ($args as $arg) {
+    if (str_starts_with($arg, '--path=')) {
+        $wpPath = substr($arg, strlen('--path='));
+        if (!Config::isWordPressPath($wpPath)) {
+            fail(sprintf('%s is not a WordPress directory (wp-load.php missing).', $wpPath));
+        }
+        break;
+    }
+}
+
+$command = [];
+
+$wpCli = $config->findWpCli();
+if ($wpCli === null) {
+    fail(sprintf(
+        'WP-CLI not found. Checked: %s. Set WP_CLI in %s.',
+        implode(', ', $config->getWpCliCandidates()),
+        $config->getConfigFile()
+    ));
+}
+$command[] = $wpCli;
+
+if ($wpPath === null) {
+    $wpPath = $config->findWordPressPath();
+    if ($wpPath === null) {
+        $checked = $config->getWpPathCandidates();
+        fail(sprintf(
+            'WordPress not found%s. Pass --path=<dir> or set WP_PATH in %s.',
+            $checked === [] ? '' : ' (checked: ' . implode(', ', $checked) . ')',
+            $config->getConfigFile()
+        ));
+    }
+    $command[] = '--path=' . $wpPath;
+}
+
+$command[] = '--require=' . $config->getCommandFile();
+$command = array_merge($command, $args);
+
+// ---------------------------------------------------------------------------
+// System user and group
+// ---------------------------------------------------------------------------
+
+/**
+ * True for help calls, which create no files.
+ */
+function isHelpCall(array $args): bool {
+    if (in_array('--help', $args, true)) {
+        return true;
+    }
+
+    foreach ($args as $arg) {
+        if (!str_starts_with($arg, '-')) {
+            return in_array($arg, ['help', 'cli'], true);
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Asks which user or group to use when the uploads directory belongs to
+ * another one than configured.
+ *
+ * @param string $kind "user" or "group".
+ */
+function askSystemAccount(string $kind, string $uploads, string $actual, string $configured): string {
+    $setting = $kind === 'user' ? 'WP_SYSTEM_USER' : 'WP_SYSTEM_GROUP';
+    $option = $kind === 'user' ? '--run-as=<user>' : '--run-as-group=<group>';
+    $relation = $kind === 'user' ? 'belongs to user' : 'belongs to group';
+
+    if (!stream_isatty(STDIN)) {
+        fail(sprintf(
+            'The uploads directory %s %s "%s", the configured %s is "%s". Without a terminal the launcher cannot ask; pass %s.',
+            $uploads,
+            $relation,
+            $actual,
+            $kind,
+            $configured,
+            $option
+        ));
+    }
+
+    fwrite(STDOUT, sprintf(
+        "The uploads directory %s %s \"%s\", the configured %s (%s) is \"%s\".\n"
+        . "With which %s should files and directories be created?\n"
+        . "  [1] %s (%s of the uploads directory)\n"
+        . "  [2] %s (configured)\n"
+        . "  [3] cancel\n"
+        . "Choice [1]: ",
+        $uploads,
+        $relation,
+        $actual,
+        $kind,
+        $setting,
+        $configured,
+        $kind,
+        $actual,
+        $kind === 'user' ? 'owner' : 'group',
+        $configured
+    ));
+
+    $answer = trim((string)fgets(STDIN));
+    if ($answer === '' || $answer === '1') {
+        return $actual;
+    }
+    if ($answer === '2') {
+        return $configured;
+    }
+
+    fwrite(STDOUT, 'Cancelled.' . PHP_EOL);
+    exit(0);
+}
+
+/**
+ * User or group for WP-CLI: given option, otherwise the configured value,
+ * with a question if the uploads directory has another one.
+ *
+ * @param string      $kind       "user" or "group".
+ * @param string|null $given      Value of --run-as / --run-as-group.
+ * @param string|null $actual     Owner or group of the uploads directory, null if unknown.
+ */
+function resolveSystemAccount(string $kind, ?string $given, string $configured, string $uploads, ?string $actual): string {
+    if ($given !== null) {
+        return $given;
+    }
+    if ($actual === null || $actual === $configured) {
+        return $configured;
+    }
+
+    return askSystemAccount($kind, $uploads, $actual, $configured);
+}
+
+/**
+ * True for commands that write to logs/ and locks/.
+ */
+function writesFiles(array $args): bool {
+    $command = null;
+    foreach ($args as $arg) {
+        if (!str_starts_with($arg, '-')) {
+            $command = $arg;
+            break;
+        }
+    }
+    if ($command !== 'msm-import') {
+        return false;
+    }
+
+    // --search only lists websites.
+    foreach ($args as $arg) {
+        if (str_starts_with($arg, '--search')) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Checks as the target user and group that logs/ and locks/ and the lock
+ * files in it are writable, before anything starts; the command would
+ * otherwise fail after the summary or the first question.
+ */
+function checkWritableDirectories(Config $config, string $user, string $group, string $launcher): void {
+    $fix = sprintf('Check and fix it with: sudo %s setup', $launcher);
+
+    foreach ([$config->getLogDir(), $config->getLockDir()] as $dir) {
+        if (!is_dir($dir)) {
+            fail(sprintf('%s does not exist. %s', $dir, $fix));
+        }
+        if (!SystemUser::canAccess($user, $group, $dir, ['w', 'x'])) {
+            fail(sprintf('User "%s" with group "%s" cannot write to %s. %s', $user, $group, $dir, $fix));
+        }
+    }
+
+    foreach (glob($config->getLockDir() . '/*.lock') ?: [] as $file) {
+        if (!SystemUser::canAccess($user, $group, $file, ['w'])) {
+            fail(sprintf(
+                'User "%s" with group "%s" cannot write to the lock file %s (owner: %s). If no import is running, remove it; otherwise wait until it ends.',
+                $user,
+                $group,
+                $file,
+                SystemUser::ownerOf($file) ?? '?'
+            ));
+        }
+    }
+}
+
+$currentUser = SystemUser::current();
+$currentGroup = SystemUser::currentGroup();
+
+if (isHelpCall($args) && $runAs === null && $runAsGroup === null) {
+    $runAs = $currentUser;
+    $runAsGroup = $currentGroup;
+} else {
+    if (!SystemUser::isSupported()) {
+        fail('The PHP extension posix is required to check and switch the system user and group.');
+    }
+
+    $uploads = Config::getUploadsPath($wpPath);
+    if (!file_exists($uploads) && ($runAs === null || $runAsGroup === null)) {
+        fwrite(STDERR, sprintf('Note: %s not found, owner and group are not checked.' . PHP_EOL, $uploads));
+    }
+
+    $runAs = resolveSystemAccount('user', $runAs, $config->getSystemUser(), $uploads, SystemUser::ownerOf($uploads));
+    $runAsGroup = resolveSystemAccount('group', $runAsGroup, $config->getSystemGroup(), $uploads, SystemUser::groupOf($uploads));
+
+    if (!SystemUser::exists($runAs)) {
+        fail(sprintf('The system user "%s" does not exist. Check WP_SYSTEM_USER in %s or --run-as.', $runAs, $config->getConfigFile()));
+    }
+    if (!SystemUser::groupExists($runAsGroup)) {
+        fail(sprintf('The system group "%s" does not exist. Check WP_SYSTEM_GROUP in %s or --run-as-group.', $runAsGroup, $config->getConfigFile()));
+    }
+
+    if (writesFiles($args)) {
+        checkWritableDirectories($config, $runAs, $runAsGroup, $argv[0]);
+    }
+}
+
+// WP-CLI refuses to run as root without --allow-root.
+if ($runAs === 'root') {
+    $command[] = '--allow-root';
+}
+
+// Tells the commands that the launcher has chosen user and group, so that
+// msm-import skips its own owner check (see ImportCommand::checkProcessOwner()).
+$environment = ['MSM_CLI_LAUNCHER=1'];
+$envConfig = getenv('MSM_CONFIG_FILE');
+if (is_string($envConfig) && $envConfig !== '') {
+    $environment[] = 'MSM_CONFIG_FILE=' . (realpath($envConfig) ?: $envConfig);
+}
+
+$switchUser = $runAs !== null && $runAs !== $currentUser;
+$switchGroup = $runAsGroup !== null && $runAsGroup !== $currentGroup;
+
+if ($switchUser || $switchGroup) {
+    // Always name the group: without -g, sudo would use the primary group
+    // of the target user instead of the chosen one.
+    $prefix = ['sudo', '-u', (string)$runAs, '-g', (string)$runAsGroup, '--'];
+
+    // The commands read the configuration again as the target user. Check
+    // this before starting, instead of failing after the switch.
+    if ($config->isFileLoaded() && !SystemUser::canAccess((string)$runAs, (string)$runAsGroup, $config->getConfigFile(), ['r'])) {
+        fail(sprintf(
+            'User "%s" with group "%s" cannot read %s (or sudo does not allow this user and group). Run %s setup, or adjust the file permissions, e.g. chgrp %s and chmod 640.',
+            $runAs,
+            $runAsGroup,
+            $config->getConfigFile(),
+            $argv[0],
+            $runAsGroup
+        ));
+    }
+
+    // sudo resets the environment; pass the variables through env.
+    $command = array_merge($prefix, ['env'], $environment, $command);
+} else {
+    foreach ($environment as $variable) {
+        putenv($variable);
+    }
+}
+
+if (getenv('MSM_CLI_DEBUG')) {
+    fwrite(STDERR, sprintf(
+        'Run as %s:%s: %s' . PHP_EOL,
+        $runAs ?? '?',
+        $runAsGroup ?? '?',
+        implode(' ', array_map('escapeshellarg', $command))
+    ));
+}
+
+$process = proc_open($command, [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes);
+if (!is_resource($process)) {
+    fail('WP-CLI could not be started.');
+}
+
+exit(proc_close($process));
