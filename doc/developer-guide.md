@@ -36,11 +36,13 @@ The project is not a WordPress plugin. The WP-CLI commands are loaded with `--re
 4. takes the WordPress directory from `--path`, otherwise from `WP_PATH`, then `Config::WP_PATH_CANDIDATES` (currently empty),
 5. determines the system user and group (see the [user guide](user-guide.md#system-user-and-group)),
 6. checks as that user and group that the configuration file is readable (`SystemUser::canAccess()`, i.e. `sudo -u <user> -g <group> -- test -r <file>`), and before writing commands (`msm-import` without `--search`) that `logs/`, `locks/` and every `locks/*.lock` are writable,
-7. starts `wp --path=<wordpress> --require=<project>/msm-cli.php <arguments>` and passes on its exit code.
+7. starts `wp --path=<wordpress> --require=<project>/msm-cli.php <arguments>` with the WordPress directory as working directory and passes on its exit code.
+
+WP-CLI runs in the WordPress directory because some servers call WP-CLI through a wrapper script that ignores `--path` and only accepts the WordPress directory as current directory. Therefore `absolutePathArgs()` makes relative paths absolute before the start: arguments after the command name and values of `--option=value` that name an existing file or directory relative to the current directory (e.g. the export file, `--authors=<file>`, `--path=<dir>`). `WP_PATH` is resolved with `realpath()` as well. Subprocesses of `msm-import` inherit the working directory.
 
 With a user or group switch the command is `sudo -u <user> -g <group> -- env MSM_CLI_LAUNCHER=1 MSM_CONFIG_FILE=<absolute path> <php> <wp-cli> …`, because sudo resets the environment. Without a switch the variables are set with `putenv()`. `--allow-root` is added for root. The PHP extension `posix` is required for the user check.
 
-`MSM_CLI_LAUNCHER=1` tells `msm-import` that the launcher has already chosen the user, so its own owner check is skipped. `MSM_CLI_DEBUG=1` prints the final command line to stderr.
+`MSM_CLI_LAUNCHER=1` tells `msm-import` that the launcher has already chosen the user, so its own owner check is skipped. `MSM_CLI_DEBUG=1` prints the final command line and the working directory to stderr.
 
 ## Configuration
 

@@ -1,5 +1,5 @@
 === Plugin Name: RRZE Multisite Manager CLI ===
-Version: 1.0.0
+Version: 1.0.1
 Plugin URI: https://github.com/RRZE-Webteam/rrze-msm-cli
 GitHub Issue URL: https://github.com/RRZE-Webteam/rrze-msm-cli/issues
 Author: RRZE-Webteam <webmaster@fau.de>
